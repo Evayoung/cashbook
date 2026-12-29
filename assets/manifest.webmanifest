@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "JHONREAL CASHBOOK",
+  "short_name": "Cashbook",
+  "description": "A clear, reliable cashbook for your business.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7f4",
+  "theme_color": "#15372f",
+  "icons": [
+    {
+      "src": "/assets/icons/cashbook.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

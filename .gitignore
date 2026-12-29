@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.fastapicloud/
+.sesskey
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.playwright-cli/
+.tmp*
+.ruff_cache/
+.venv/
+output/
+cashbook_local.db
+cashbook_local.db-shm
+cashbook_local.db-wal
+*.log

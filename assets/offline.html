@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#15372f">
+  <title>Offline cashbook - JHONREAL CASHBOOK</title>
+  <link rel="stylesheet" href="/assets/css/custom.css?v=20261229-m6-1">
+  <script src="/assets/js/pwa.js?v=20261229-m6-1" defer></script>
+</head>
+<body>
+  <header class="site-header"><a href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></a></header>
+  <main class="container cashbook-workspace" data-offline-shell>
+    <section class="cashbook-auth-card offline-card">
+      <p class="eyebrow">OFFLINE MODE</p>
+      <h1>Keep a cash record</h1>
+      <p>Saved for <strong data-offline-book-label>Loading this device's cashbook…</strong></p>
+      <form class="modal-form entry-form" action="#offline-entry" method="post">
+        <label>Activity type<select name="transaction_kind"><option value="SALE">Sale</option><option value="PURCHASE">Purchase</option><option value="EXPENSE">Expense</option></select></label>
+        <label>Description<input name="description" required maxlength="200" autocomplete="off"></label>
+        <label>Total (NGN)<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
+        <label>Paid now (optional)<input name="paid_now" inputmode="decimal" placeholder="Same as total"></label>
+        <label>Due date (optional)<input type="date" name="due_date"></label>
+        <label>Date<input type="date" name="transaction_date" required></label>
+        <label>Note (optional)<textarea name="remark" rows="2" maxlength="500"></textarea></label>
+        <button class="primary-button" type="submit">Save on this device</button>
+      </form>
+      <div data-outbox-status role="status" aria-live="polite"></div>
+      <button class="secondary-button" type="button" data-sync-outbox>Sync saved entries</button>
+      <section class="offline-ledger-cache"><p class="eyebrow">RECENT SYNCED ACTIVITY</p><div data-offline-ledger-list></div></section>
+      <p class="offline-device-note">Saved entries and recent synced activity stay in this browser profile. Review or remove unsynced entries before signing out. Anyone with access to this browser profile may be able to view local records.</p>
+      <a href="/workspace">Try the online workspace again</a>
+    </section>
+  </main>
+</body>
+</html>
