@@ -39,7 +39,7 @@ from app.api.schemas import (
     TransactionReverseRequest,
     UserResponse,
 )
-from app.application.reporting import build_book_report
+from app.application.reporting import build_book_report, format_minor_amount
 from app.application.services import (
     AlreadyExists,
     DomainError,
@@ -687,7 +687,7 @@ def build_api_router(session_factory: sessionmaker[Session], settings: Settings)
             raise HTTPException(code, str(exc)) from exc
 
         def money(value: int) -> str:
-            return f"{report['currency_code']} {value / 100:,.2f}"
+            return format_minor_amount(report["currency_code"], value)
 
         def page_footer(canvas, current_document) -> None:
             canvas.saveState()
@@ -721,15 +721,21 @@ def build_api_router(session_factory: sessionmaker[Session], settings: Settings)
                 + escape(str(date_to or "Today")),
                 styles["Normal"],
             ),
+            Paragraph(
+                "Generated: " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+                styles["Normal"],
+            ),
             Spacer(1, 8 * mm),
         ]
         rows = [
             ["Measure", "Amount"],
+            ["Opening cash balance", money(report["opening_balance_minor"])],
             ["Sales", money(report["sales_total_minor"])],
             ["Purchases", money(report["purchases_total_minor"])],
             ["Expenses", money(report["expenses_total_minor"])],
             ["Cash received", money(report["cash_received_minor"])],
             ["Cash paid", money(report["cash_paid_minor"])],
+            ["Closing cash balance", money(report["closing_cash_balance_minor"])],
             ["Customer credit outstanding", money(report["customer_credit_outstanding_minor"])],
             ["Supplier credit outstanding", money(report["supplier_credit_outstanding_minor"])],
             ["Entries", str(report["entry_count"])],
@@ -890,14 +896,17 @@ def build_api_router(session_factory: sessionmaker[Session], settings: Settings)
             raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
         except DomainError as exc:
             raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-        response = []
-        for obligation, outstanding in obligations:
-            reversed_origin = db.scalar(
-                select(LedgerTransaction.id).where(
-                    LedgerTransaction.reversal_of_transaction_id
-                    == obligation.originating_transaction_id
+        origin_ids = {obligation.originating_transaction_id for obligation, _ in obligations}
+        reversed_origins = set(
+            db.scalars(
+                select(LedgerTransaction.reversal_of_transaction_id).where(
+                    LedgerTransaction.reversal_of_transaction_id.in_(origin_ids)
                 )
             )
+        ) if origin_ids else set()
+        response = []
+        for obligation, outstanding in obligations:
+            reversed_origin = obligation.originating_transaction_id in reversed_origins
             response.append(
                 CreditObligationResponse(
                     id=obligation.id,

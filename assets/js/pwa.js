@@ -9,6 +9,21 @@
   const root = document.querySelector("[data-offline-user-id], [data-offline-shell]");
   let activeSync = null;
 
+  function setButtonBusy(button, busy, original = null) {
+    if (!button) return null;
+    if (busy) {
+      const markup = button.innerHTML;
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> ' + markup;
+      return markup;
+    }
+    button.innerHTML = original ?? button.innerHTML;
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    return null;
+  }
+
   function localDateString() {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -119,11 +134,32 @@
     return amount;
   }
 
+  function quantityValue(value) {
+    const normalized = String(value || "").trim();
+    if (!normalized) return null;
+    if (!/^\d+(?:\.\d{1,3})?$/.test(normalized)) {
+      throw new Error("Enter a positive quantity with up to three decimal places.");
+    }
+    const quantity = Number(normalized);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new Error("Quantity must be greater than zero.");
+    }
+    return normalized;
+  }
+
   function formOperation(form, bookId, userId, accountIdentifier) {
     const fields = new FormData(form);
     const operationId = String(fields.get("client_operation_id") || crypto.randomUUID().replaceAll("-", ""));
     const amount = minorUnits(fields.get("amount"), true);
     const paid = minorUnits(fields.get("paid_now"), false);
+    const quantity = quantityValue(fields.get("quantity"));
+    const unitPrice = minorUnits(fields.get("unit_price"), false);
+    if ((quantity === null) !== (unitPrice === null)) {
+      throw new Error("Enter both quantity and unit price, or leave both blank.");
+    }
+    if (quantity !== null && Math.round(Number(quantity) * unitPrice) !== amount) {
+      throw new Error("Total must equal quantity multiplied by unit price.");
+    }
     fields.set("client_operation_id", operationId);
     const idField = form.querySelector('[name="client_operation_id"]');
     if (idField) idField.value = operationId;
@@ -142,6 +178,8 @@
         transaction_kind: String(fields.get("transaction_kind")),
         description: String(fields.get("description") || "").trim(),
         amount_minor: amount,
+        quantity,
+        unit_price_minor: unitPrice,
         paid_now_minor: paid,
         due_date: String(fields.get("due_date") || "") || null,
         transaction_date: String(fields.get("transaction_date") || ""),
@@ -247,7 +285,12 @@
     if (activeSync) return activeSync;
     activeSync = (async () => {
       await pushPending(userId);
-      return pullPage(userId, bookId);
+      let state = null;
+      for (let page = 0; page < 5; page += 1) {
+        state = await pullPage(userId, bookId);
+        if (!state?.has_more) break;
+      }
+      return state;
     })();
     try {
       return await activeSync;
@@ -310,6 +353,7 @@
     if (!statusRegion || !userId) return;
     const items = await allOperations(userId);
     const pending = items.filter((item) => item.status === "pending").length;
+    const rejected = items.filter((item) => item.status === "rejected").length;
     const state = bookId ? await syncState(userId, bookId) : null;
     const summary = document.createElement("p");
     summary.textContent = pending
@@ -337,6 +381,7 @@
     if (document.querySelector("[data-offline-ledger-list]")) {
       await renderCachedTransactions(userId, bookId);
     }
+    return { pending, rejected };
   }
 
   async function renderLoginOutbox(statusRegion) {
@@ -413,9 +458,11 @@
         try { await sync(userId, bookId); } catch { /* keep the durable local record for a later retry */ }
       }
       await renderOutbox(userId, bookId);
+      window.cashbookToast?.(navigator.onLine ? "Entry saved. Sync status is shown below." : "Entry saved on this device and will sync when online.", "success");
     } catch (error) {
       const region = document.querySelector("[data-outbox-status]");
       if (region) region.textContent = error.message || "This entry could not be saved on the device.";
+      window.cashbookToast?.(error.message || "This entry could not be saved on the device.", "danger");
     }
   }
 
@@ -454,38 +501,63 @@
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (!form.reportValidity()) return;
-        if (!navigator.onLine) {
-          await queueForm(form, currentUserId, currentBookId, root.dataset.offlineAccount || accountIdentifier);
-          return;
-        }
-        const body = new URLSearchParams(new FormData(form));
+        const submitButton = event.submitter || form.querySelector('button[type="submit"]');
+        const original = setButtonBusy(submitButton, true);
         try {
-          const response = await fetch(form.action, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body,
-          });
-          window.location.assign(response.url || "/workspace");
-        } catch {
-          await queueForm(form, currentUserId, currentBookId, root.dataset.offlineAccount || accountIdentifier);
+          if (!navigator.onLine) {
+            await queueForm(form, currentUserId, currentBookId, root.dataset.offlineAccount || accountIdentifier);
+            return;
+          }
+          const body = new URLSearchParams(new FormData(form));
+          try {
+            const response = await fetch(form.action, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              body,
+            });
+            if (!response.ok || /\/(login|register)(?:\?|$)/.test(response.url)) {
+              throw new Error(response.status >= 500
+                ? "The server could not save this entry."
+                : "Your session may have expired. Sign in and review the entry before trying again.");
+            }
+            window.location.assign(response.url || "/workspace");
+          } catch (error) {
+            if (!(error instanceof TypeError) && navigator.onLine) {
+              const message = error instanceof Error ? error.message : "This entry could not be saved.";
+              const region = document.querySelector("[data-outbox-status]");
+              if (region) region.textContent = message;
+              window.cashbookToast?.(message, "danger");
+              return;
+            }
+            await queueForm(form, currentUserId, currentBookId, root.dataset.offlineAccount || accountIdentifier);
+          }
+        } finally {
+          if (submitButton?.isConnected) setButtonBusy(submitButton, false, original);
         }
       });
     });
 
     document.querySelectorAll("[data-sync-outbox]").forEach((button) => {
       button.addEventListener("click", async () => {
-        button.disabled = true;
+        const original = setButtonBusy(button, true);
         try {
           const state = await sync(currentUserId, currentBookId);
-          await renderOutbox(currentUserId, currentBookId);
+          const counts = await renderOutbox(currentUserId, currentBookId);
           const region = document.querySelector("[data-outbox-status]");
           if (region) region.dataset.syncResult = state?.has_more ? "more-available" : "complete";
+          if (counts.rejected) {
+            const unit = counts.rejected === 1 ? "entry needs" : "entries need";
+            window.cashbookToast?.(counts.rejected + " saved " + unit + " review in the sync list.", "warning");
+          } else {
+            window.cashbookToast?.(state?.has_more ? "Sync completed. More history is available; sync again to continue." : "Saved entries and recent activity are up to date.", "success");
+          }
         } catch (error) {
           const region = document.querySelector("[data-outbox-status]");
           if (region) region.textContent = error.message;
+          window.cashbookToast?.(error.message, "danger");
         } finally {
-          button.disabled = false;
+          setButtonBusy(button, false, original);
         }
       });
     });
@@ -494,13 +566,13 @@
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const button = form.querySelector('button[type="submit"]');
-        if (button) button.disabled = true;
+        const original = setButtonBusy(button, true);
         try {
           const items = await allOperations(currentUserId);
           if (items.length) {
             const region = document.querySelector("[data-outbox-status]");
             if (region) region.textContent = "Review, sync or remove every saved entry before signing out. Unsynced entries stay only on this device.";
-            if (button) button.disabled = false;
+            setButtonBusy(button, false, original);
             return;
           }
           await clearUserLocalData(currentUserId);
@@ -510,7 +582,7 @@
         } catch {
           const region = document.querySelector("[data-outbox-status]");
           if (region) region.textContent = "Offline storage could not be checked or cleared. Sign-out is paused to protect saved records.";
-          if (button) button.disabled = false;
+          setButtonBusy(button, false, original);
         }
       });
     });
@@ -541,7 +613,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js?v=20261230-m6-3", {
+      navigator.serviceWorker.register("/sw.js?v=20261230-m6-5", {
         scope: "/",
         updateViaCache: "none",
       }).then((registration) => {

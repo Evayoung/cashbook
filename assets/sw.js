@@ -1,10 +1,12 @@
-const CACHE_NAME = "jhonreal-shell-v10";
-const OFFLINE_SHELL_URL = "/assets/offline.html?v=20261230-m6-3";
+const CACHE_NAME = "jhonreal-shell-v12";
+const OFFLINE_SHELL_URL = "/assets/offline.html?v=20261230-m6-5";
 const APP_ASSETS = [
-  "/assets/css/custom.css?v=20261230-m6-3",
+  "/assets/css/custom.css?v=20261230-m6-5",
   "/assets/icons/cashbook.svg",
-  "/assets/manifest.webmanifest?v=20261230-m6-3",
-  "/assets/js/pwa.js?v=20261230-m6-3",
+  "/assets/icons/cashbook-192.png",
+  "/assets/icons/cashbook-512.png",
+  "/assets/manifest.webmanifest?v=20261230-m6-5",
+  "/assets/js/pwa.js?v=20261230-m6-5",
   OFFLINE_SHELL_URL,
 ];
 

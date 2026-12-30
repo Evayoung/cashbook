@@ -170,6 +170,8 @@ class BookReportResponse(BaseModel):
     currency_code: str
     date_from: date | None
     date_to: date | None
+    opening_balance_minor: int
+    closing_cash_balance_minor: int
     entry_count: int
     sales_total_minor: int
     purchases_total_minor: int

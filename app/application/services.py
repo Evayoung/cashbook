@@ -5,7 +5,7 @@ import json
 import re
 import secrets
 from datetime import date, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, VerifyMismatchError
@@ -13,6 +13,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.application.calendar import business_today
 from app.domain.models import (
     ApprovalRequest,
     AuditEvent,
@@ -254,7 +255,7 @@ def create_book(
         )
     )
     if opening_balance_minor is not None:
-        effective_date = opening_balance_date or date.today()
+        effective_date = opening_balance_date or business_today()
         operation_id = f"opening:{book.id}"
         payload = {
             "book_id": book.id,
@@ -354,8 +355,10 @@ def create_category(db: Session, user: User, business_id: str, name: str) -> Cat
     return category
 
 
-def list_categories(db: Session, user: User, business_id: str) -> list[Category]:
-    require_permission(db, user, business_id, "category.view")
+def list_categories(
+    db: Session, user: User, business_id: str, book_id: str | None = None
+) -> list[Category]:
+    require_permission(db, user, business_id, "category.view", book_id)
     return list(
         db.scalars(
             select(Category)
@@ -685,6 +688,8 @@ def _transaction_version(row: LedgerTransaction) -> str:
         "description": row.description,
         "amount_minor": row.amount_minor,
         "cash_amount_minor": row.cash_amount_minor,
+        "quantity": str(row.quantity) if row.quantity is not None else None,
+        "unit_price_minor": row.unit_price_minor,
         "transaction_date": row.transaction_date.isoformat(),
         "category_id": row.category_id,
         "remark": row.remark,
@@ -843,7 +848,14 @@ def decide_approval_request(
         raise DomainError("This approval request has already been resolved.")
     if request.requester_user_id == approver.id:
         raise PermissionDenied("A requester cannot decide their own approval request.")
-    original = db.get(LedgerTransaction, request.target_id)
+    original = db.scalar(
+        select(LedgerTransaction)
+        .where(
+            LedgerTransaction.id == request.target_id,
+            LedgerTransaction.book_id == request.book_id,
+        )
+        .with_for_update()
+    )
     if original is None or original.book_id != request.book_id:
         request.status = "STALE"
         normalized_decision = "REJECT"
@@ -924,7 +936,7 @@ def decide_approval_request(
                 description=f"Reversal: {original.description}"[:200],
                 amount_minor=original.amount_minor,
                 cash_amount_minor=original.cash_amount_minor,
-                transaction_date=date.today(),
+                transaction_date=business_today(),
                 remark=request.reason,
             )
             db.add(reversal)
@@ -1004,6 +1016,14 @@ def create_cash_transaction(
         raise DomainError("Quantity must be positive and have no more than three decimal places.")
     if unit_price_minor is not None and unit_price_minor < 0:
         raise DomainError("Unit price cannot be negative.")
+    if (quantity is None) != (unit_price_minor is None):
+        raise ValidationError("Enter both quantity and unit price, or leave both blank.")
+    if quantity is not None and unit_price_minor is not None:
+        calculated_minor = int(
+            (quantity * unit_price_minor).to_integral_value(rounding=ROUND_HALF_UP)
+        )
+        if calculated_minor != amount_minor:
+            raise ValidationError("Total must equal quantity multiplied by unit price.")
 
     book = db.scalar(
         select(Book)
@@ -1289,7 +1309,56 @@ def list_credit_obligations(
             .order_by(CreditObligation.created_at.desc(), CreditObligation.id)
         )
     )
-    return [(obligation, outstanding_minor(db, obligation)) for obligation in obligations]
+    if not obligations:
+        return []
+    obligation_ids = [obligation.id for obligation in obligations]
+    origin_ids = {obligation.originating_transaction_id for obligation in obligations}
+    reversed_origins = set(
+        db.scalars(
+            select(LedgerTransaction.reversal_of_transaction_id).where(
+                LedgerTransaction.reversal_of_transaction_id.in_(origin_ids)
+            )
+        )
+    )
+    settled_rows = db.execute(
+        select(
+            Settlement.obligation_id,
+            func.sum(
+                case(
+                    (Settlement.reversal_of_settlement_id.is_not(None), -Settlement.amount_minor),
+                    else_=Settlement.amount_minor,
+                )
+            ),
+        )
+        .where(Settlement.obligation_id.in_(obligation_ids))
+        .group_by(Settlement.obligation_id)
+    )
+    settled_by_obligation = {row[0]: int(row[1] or 0) for row in settled_rows}
+    return [
+        (
+            obligation,
+            0
+            if obligation.originating_transaction_id in reversed_origins
+            else obligation.original_amount_minor - settled_by_obligation.get(obligation.id, 0),
+        )
+        for obligation in obligations
+    ]
+
+
+def list_book_obligation_settlements(
+    db: Session, user: User, book_id: str
+) -> dict[str, list[Settlement]]:
+    membership = get_book_membership(db, user, book_id)
+    require_permission(db, user, membership.business_id, "credit.view", book_id)
+    rows = db.scalars(
+        select(Settlement)
+        .where(Settlement.book_id == book_id)
+        .order_by(Settlement.settlement_date, Settlement.created_at)
+    )
+    grouped: dict[str, list[Settlement]] = {}
+    for row in rows:
+        grouped.setdefault(row.obligation_id, []).append(row)
+    return grouped
 
 
 def list_obligation_settlements(db: Session, user: User, obligation_id: str) -> list[Settlement]:

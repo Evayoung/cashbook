@@ -74,15 +74,17 @@ Verify representative requests are denied even when they call report/PDF endpoin
 
 Verify generated PDFs are readable on mobile, printable and contain no data from another business or book.
 
-# 8. Current implementation status (29 December 2026)
+# 8. Current implementation status (30 December 2026)
 
 Implemented routes:
 
-- `GET /api/v1/books/{book_id}/reports?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD` returns bounded report data with inclusive date filters, ledger rows, category totals, cash received/paid, sale/purchase/expense totals, and current customer/supplier credit outstanding.
-- `GET /api/v1/books/{book_id}/reports.pdf?date_from=...&date_to=...` streams an on-demand PDF. It contains the business/book, period, summary totals, category totals, transaction detail, a cashbook-not-profit note, and page numbers.
+- `GET /api/v1/books/{book_id}/reports?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD` returns bounded report data with inclusive date filters, ledger rows, category totals, cash received/paid, sale/purchase/expense totals, opening cash before the selected period, closing cash at the report end, and current customer/supplier credit outstanding.
+- `GET /api/v1/books/{book_id}/reports.pdf?date_from=...&date_to=...` streams an on-demand PDF. It contains the business/book, period, opening and closing cash, cash received/paid (including signed settlements), summary totals, category totals, transaction detail, a cashbook-not-profit note, and page numbers. Minor-unit amounts use exact integer formatting.
 
 Both routes require authentication and the book-scoped `report.export` permission. Representatives using the default permission set receive 403 on both endpoints. Queries are capped at 5,000 ledger entries and return a validation error when the range exceeds that cap. The browser UI exposes the PDF date filters in the Cashbook Summary card.
 
-The PDF and report do not claim a historical credit balance: customer and supplier outstanding figures are the **current** outstanding amount for obligations originating in the selected transaction period. The online report includes ledger transactions and opening-balance events; opening balance is excluded from sales/purchases/expenses and cash-in/out period totals. Report generation is on demand and no artifact is retained.
+The PDF and report do not claim a historical credit balance: customer and supplier outstanding figures are the **current** outstanding amount for obligations originating in the selected transaction period. For a bounded period, opening cash is the book's balance immediately before the start date; closing cash is that opening cash plus signed cash received and paid through the end date. For an unbounded all-time report, the initial opening-balance seed is used. The online report includes ledger transactions and opening-balance events; opening balance is excluded from sales/purchases/expenses and cash-in/out period totals. Report generation is on demand and no artifact is retained.
+
+The workspace PDF form requires at least one date boundary and shows a warning toast when both are blank. The API/PDF route still supports an unfiltered all-dates report for callers that intentionally request it.
 
 Automated acceptance checks reconcile a partial-credit sale and category amount, verify current outstanding credit, assert valid PDF bytes/content type, and deny a representative's direct JSON/PDF calls. Browser checks reviewed the report card at desktop and 390px without horizontal overflow. Large multi-page PDF stress and print-device testing remain unverified.

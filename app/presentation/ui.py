@@ -1,16 +1,20 @@
 """Cashbook web UI."""
 
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from html import escape
 from uuid import uuid4
 
 from fastapi import Request
-from fasthtml.common import FastHTML, NotStr
+from fasthtml.common import Button, FastHTML, Form, NotStr
 from fasthtml.core import to_xml
-from faststrap import Modal
+from faststrap import Modal, ProfileDropdown, Toast, ToastContainer
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.responses import HTMLResponse, RedirectResponse
 
+from app.application.calendar import business_today
+from app.application.reporting import cash_movement_summary, format_minor_amount
 from app.application.services import (
     PERMISSION_CODES,
     AlreadyExists,
@@ -30,12 +34,12 @@ from app.application.services import (
     format_naira_amount,
     get_book_membership,
     list_approval_requests,
+    list_book_obligation_settlements,
     list_books,
     list_business_members,
     list_businesses,
     list_categories,
     list_credit_obligations,
-    list_obligation_settlements,
     list_transactions,
     parse_naira_amount,
     register_user,
@@ -77,9 +81,16 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
             + escape(title)
             + " - JHONREAL CASHBOOK</title>"
             + faststrap_headers
-            + '<meta name="theme-color" content="#15372f"><link rel="manifest" href="/assets/manifest.webmanifest?v=20261230-m6-3"><link rel="stylesheet" href="/assets/css/custom.css?v=20261230-m6-3"><script src="/assets/js/pwa.js?v=20261230-m6-3" defer></script></head><body><header class="site-header"><a href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></a></header><main class="container cashbook-workspace">'
+            + '<meta name="theme-color" content="#15372f"><link rel="manifest" href="/assets/manifest.webmanifest?v=20261230-m6-5"><link rel="stylesheet" href="/assets/css/custom.css?v=20261230-m6-5"><script src="/assets/js/pwa.js?v=20261230-m6-5" defer></script></head><body><header class="site-header"><a href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></a></header><main class="container cashbook-workspace">'
             + content
-            + "</main></body></html>",
+            + "</main>"
+            + to_xml(
+                ToastContainer(
+                    Toast("", title="Cashbook", variant="info", id="cashbook-toast", dismissible=False),
+                    position="top-end",
+                )
+            )
+            + '<script>(function(){const allowed=new Set(["primary","secondary","success","danger","warning","info","light","dark"]);window.cashbookToast=function(message,variant){if(!window.bootstrap||!window.bootstrap.Toast)return;let node=document.getElementById("cashbook-toast");if(!node){let container=document.getElementById("toast-container");if(!container){container=document.createElement("div");container.id="toast-container";container.className="toast-container position-fixed p-3 top-0 end-0";document.body.append(container);}node=document.createElement("div");node.id="cashbook-toast";node.className="toast";node.setAttribute("role","status");node.setAttribute("aria-live","polite");node.setAttribute("aria-atomic","true");const body=document.createElement("div");body.className="toast-body";node.append(body);container.append(node);}let body=node.querySelector(".toast-body");if(!body){body=document.createElement("div");body.className="toast-body";node.append(body);}body.textContent=String(message);node.className="toast";const tone=allowed.has(variant)?variant:"info";node.classList.add("text-bg-"+tone);window.bootstrap.Toast.getOrCreateInstance(node,{autohide:true,delay:5000}).show();};const noticeMessages={"reversal-recorded":["Reversal recorded. The original entry remains in the ledger.","success"],"settlement-recorded":["Payment recorded and the outstanding amount was recalculated.","success"],"settlement-reversed":["Payment reversal recorded. The outstanding amount was recalculated.","warning"],"invitation-accepted":["Invitation accepted. Your workspace access is ready.","success"],"change-requested":["Change request sent for approval.","success"],"transaction-recorded":["Activity recorded and added to the ledger.","success"]};const notice=new URLSearchParams(location.search).get("notice");if(noticeMessages[notice])window.cashbookToast(...noticeMessages[notice]);document.addEventListener("submit",function(event){const form=event.target;if(!(form instanceof HTMLFormElement)||!form.matches(".report-filter-form"))return;const from=form.querySelector("[name=date_from]");const to=form.querySelector("[name=date_to]");if(from?.value||to?.value)return;event.preventDefault();window.cashbookToast("Choose a start date or end date before downloading this report.","warning");from?.focus();},{capture:true});document.addEventListener("submit",function(event){const form=event.target;if(!(form instanceof HTMLFormElement)||event.defaultPrevented)return;const button=event.submitter;if(!(button instanceof HTMLButtonElement)||button.disabled)return;form.dataset.pending="true";button.disabled=true;button.setAttribute("aria-busy","true");const spinner=document.createElement("span");spinner.className="spinner-border spinner-border-sm";spinner.setAttribute("aria-hidden","true");button.prepend(spinner);},{capture:false});document.addEventListener("submit",function(event){const form=event.target;if(form instanceof HTMLFormElement&&form.dataset.pending){event.preventDefault();}},{capture:true});})();</script></body></html>',
             status_code=status_code,
         )
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
@@ -221,15 +232,29 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         (item for item in businesses if item.id == book.business_id), None
                     )
 
-            initials = "".join(part[0] for part in user.full_name.split()[:2]).upper()
+            profile_menu = to_xml(
+                ProfileDropdown(
+                    user.full_name,
+                    subtitle=user.email_normalized or user.phone_e164 or "Cashbook account",
+                    trigger_content="avatar-name",
+                    mobile_content="avatar",
+                    items=[("Cashbook workspace", "/workspace")],
+                    footer=Form(
+                        NotStr(csrf_html),
+                        Button("Sign out", type="submit", cls="quiet-button w-100"),
+                        method="post",
+                        action="/logout",
+                        cls="m-0",
+                    ),
+                    trigger_cls="jr-profile-trigger",
+                    menu_cls="jr-profile-menu",
+                    item_cls="jr-profile-item",
+                )
+            )
             parts = [
-                '<div class="workspace-shell"><aside class="workspace-sidebar"><a class="sidebar-brand" href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL<small>CASHBOOK</small></span></a><p class="nav-caption">YOUR WORKSPACE</p><nav class="side-nav" aria-label="Workspace"><a class="is-current" href="#overview"><span aria-hidden="true">◫</span>Overview</a><a href="#activity"><span aria-hidden="true">↗</span>Activity</a><a href="#manage"><span aria-hidden="true">▦</span>Manage books</a><a href="#reports"><span aria-hidden="true">?</span>Reports</a></nav><div class="sidebar-note"><span class="status-dot"></span>Cash records, kept clear.</div></aside><div class="workspace-main"><header class="workspace-topbar"><div class="topbar-brand"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></div><div class="topbar-user"><span class="user-avatar" aria-hidden="true">'
-                + escape(initials)
-                + '</span><span class="topbar-name">'
-                + escape(user.full_name)
-                + '</span><form method="post" action="/logout">'
-                + csrf_html
-                + '<button class="quiet-button" type="submit">Sign out</button></form></div></header><main class="workspace-content" data-offline-user-id="'
+                '<div class="workspace-shell"><aside class="workspace-sidebar"><a class="sidebar-brand" href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL<small>CASHBOOK</small></span></a><p class="nav-caption">YOUR WORKSPACE</p><nav class="side-nav" aria-label="Workspace"><a class="is-current" href="#overview"><span aria-hidden="true">◫</span>Overview</a><a href="#activity"><span aria-hidden="true">↗</span>Activity</a><a href="#manage"><span aria-hidden="true">▦</span>Manage books</a><a href="#reports"><span aria-hidden="true">?</span>Reports</a></nav><div class="sidebar-note"><span class="status-dot"></span>Cash records, kept clear.</div></aside><div class="workspace-main"><header class="workspace-topbar"><div class="topbar-brand"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></div>'
+                + profile_menu
+                + '</header><main class="workspace-content" data-offline-user-id="'
                 + escape(user.id)
                 + '" data-offline-account="'
                 + escape(user.email_normalized or user.phone_e164 or "")
@@ -238,7 +263,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                 + '"><section id="overview" class="page-intro"><div><p class="eyebrow">YOUR CASH DESK</p><h1>Welcome back, '
                 + escape(user.full_name.split()[0])
                 + '</h1><p class="intro-copy">Keep today’s money movements in view.</p></div><span class="today-chip">'
-                + date.today().strftime("%a, %d %b %Y")
+                + business_today().strftime("%a, %d %b %Y")
                 + "</span></section>"
             ]
             parts.append(
@@ -269,6 +294,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                     '<section class="empty-state"><span class="empty-icon" aria-hidden="true">＋</span><p class="eyebrow">A GOOD PLACE TO START</p><h2>Create your first business</h2><p>Your business keeps its cashbooks, categories and activity together.</p><a class="primary-link" href="#manage">Set up a business</a></section>'
                 )
             if book and membership and business:
+                book_permissions = effective_permissions(db, user, business.id, book.id)
                 parts.append(
                     '<section class="cash-overview"><div class="overview-copy"><p class="eyebrow">CURRENT CASHBOOK</p><h2>'
                     + escape(book.name)
@@ -278,21 +304,38 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                     + escape(business.currency_code)
                     + "</span></p></div>"
                 )
-                if membership.membership_type == "OWNER":
+                if "summary.view" in book_permissions:
+                    today = business_today()
+                    month_start = today.replace(day=1)
+                    cash_in, cash_out = cash_movement_summary(
+                        db, user, book.id, month_start, today
+                    )
                     parts.append(
-                        '<div class="balance-card"><span>Available cash</span><strong>'
+                        '<section class="balance-card" aria-label="Cash position and monthly movement"><div class="balance-current"><span>Available cash</span><strong>'
                         + escape(format_naira_amount(book_cash_balance_minor(db, user, book.id)))
-                        + "</strong><small>Current book balance</small></div>"
+                        + '</strong><small>Current book balance</small></div><div class="cash-flow-metrics"><div><span>Cash received</span><strong>'
+                        + escape(format_minor_amount(business.currency_code, cash_in))
+                        + '</strong></div><div><span>Cash paid</span><strong>'
+                        + escape(format_minor_amount(business.currency_code, cash_out))
+                        + '</strong></div></div><small class="cash-flow-period">Month to date · '
+                        + month_start.strftime("%b %d")
+                        + "–"
+                        + today.strftime("%b %d")
+                        + "</small></section>"
                     )
                 parts.append('</section><section class="work-grid">')
-                if "report.export" in effective_permissions(db, user, business.id, book.id):
+                if "report.export" in book_permissions:
                     parts.append(
                         '<section id="reports" class="activity-panel report-panel"><div class="report-card-heading"><span class="report-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M7 3.75h7l4.25 4.3v12.2H7z"/><path d="M14 3.75v4.5h4.25M9.5 12h6M9.5 15.25h6"/></svg></span><div class="report-heading-copy"><div class="report-heading-meta"><p class="eyebrow">REPORTS</p><span class="report-format-chip"><span aria-hidden="true">PDF</span> EXPORT</span></div><h2>Cashbook summary</h2><p class="report-card-copy">A clear view of recorded activity and credit for this cashbook.</p></div></div><form class="report-filter-form" method="get" action="/api/v1/books/'
                         + escape(book.id)
                         + '/reports.pdf"><div class="report-filter-title"><span class="report-filter-symbol" aria-hidden="true">↔</span><span>Choose report period</span></div><label><span>From date</span><input type="date" name="date_from"></label><label><span>To date</span><input type="date" name="date_to"></label><button class="primary-button" type="submit"><span class="report-download-icon" aria-hidden="true">↓</span><span>Download PDF</span></button></form><div class="report-card-foot"><span class="report-foot-mark" aria-hidden="true">i</span><span>Ledger activity and current credit outstanding. Not a profit statement.</span></div></section>'
                     )
-                categories = list_categories(db, user, business.id)
-                if membership.membership_type in {"OWNER", "REPRESENTATIVE"}:
+                categories = (
+                    list_categories(db, user, business.id, book.id)
+                    if "category.view" in book_permissions
+                    else []
+                )
+                if "transaction.create" in book_permissions:
                     opts = "".join(
                         '<option value="'
                         + escape(category.id)
@@ -308,8 +351,8 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         + csrf_html
                         + '<input type="hidden" name="client_operation_id" value="'
                         + uuid4().hex
-                        + '"><div class="modal-form-grid"><label>Activity type<select name="transaction_kind"><option value="SALE">Sale</option><option value="PURCHASE">Purchase</option><option value="EXPENSE">Expense</option></select></label><label>Description<input name="description" autocomplete="off" placeholder="What was this for?" required maxlength="200"></label><label>Total <span class="field-currency">(&#8358;)</span><input name="amount" inputmode="decimal" placeholder="0.00" required></label><label>Paid now <span class="optional-label">Optional &#183; leave blank for full payment</span><input name="paid_now" inputmode="decimal" placeholder="Same as total"></label><label>Due date <span class="optional-label">Optional &#183; for unpaid sale or purchase</span><input type="date" name="due_date"></label><label>Date<input type="date" name="transaction_date" value="'
-                        + date.today().isoformat()
+                        + '"><div class="modal-form-grid"><label>Activity type<select name="transaction_kind"><option value="SALE">Sale</option><option value="PURCHASE">Purchase</option><option value="EXPENSE">Expense</option></select></label><label>Description<input name="description" autocomplete="off" placeholder="What was this for?" required maxlength="200"></label><label>Total <span class="field-currency">(&#8358;)</span><input name="amount" inputmode="decimal" placeholder="0.00" required></label><label>Quantity <span class="optional-label">Optional</span><input name="quantity" inputmode="decimal" placeholder="e.g. 2.5"></label><label>Unit price <span class="field-currency">(&#8358;)</span><input name="unit_price" inputmode="decimal" placeholder="Optional"></label><label>Paid now <span class="optional-label">Optional &#183; leave blank for full payment</span><input name="paid_now" inputmode="decimal" placeholder="Same as total"></label><label>Due date <span class="optional-label">Optional &#183; for unpaid sale or purchase</span><input type="date" name="due_date"></label><label>Date<input type="date" name="transaction_date" value="'
+                        + business_today().isoformat()
                         + '" required></label><label>Category<select name="category_id"><option value="">No category</option>'
                         + opts
                         + '</select></label><label class="modal-form-wide">Note <span class="optional-label">Optional</span><textarea name="remark" rows="2" placeholder="Add a detail to remember"></textarea></label></div><div class="modal-form-actions"><button class="secondary-button" type="button" data-bs-dismiss="modal">Cancel</button><button class="primary-button" type="submit">Save activity <span aria-hidden="true">&#8594;</span></button></div></form>'
@@ -351,7 +394,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                     filter_error = True
                 rows = (
                     list_transactions(db, user, book.id, date_from, date_to)
-                    if not filter_error
+                    if not filter_error and "transaction.view" in book_permissions
                     else []
                 )
                 parts.append(
@@ -385,8 +428,10 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                     )
 
                     def reversal_control(row: LedgerTransaction) -> str:
-                        if membership.membership_type != "OWNER":
-                            if row.transaction_kind == "OPENING_BALANCE" or row.reversal_of_transaction_id:
+                        if row.transaction_kind == "OPENING_BALANCE" or row.reversal_of_transaction_id:
+                            return ""
+                        if "transaction.reverse" not in book_permissions:
+                            if "transaction.request_change" not in book_permissions:
                                 return ""
                             return (
                                 '<details class="reverse-control"><summary>Request correction</summary><form method="post" action="/transactions/'
@@ -395,8 +440,6 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                                 + csrf_html
                                 + '<label>Request<select name="action"><option value="TRANSACTION_UPDATE">Update description</option><option value="TRANSACTION_REVERSE">Reverse entry</option></select></label><label>New description<input name="description" maxlength="200" placeholder="Only used for description updates"></label><label>Reason<textarea name="reason" rows="2" maxlength="500" required></textarea></label><button class="secondary-button" type="submit">Send for approval</button></form></details>'
                             )
-                        if row.reversal_of_transaction_id:
-                            return '<span class="reversed-chip">Reversal</span>'
                         if row.id in reversed_ids:
                             return '<span class="reversed-chip">Reversed</span>'
                         return (
@@ -407,7 +450,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                             + '<input type="hidden" name="client_operation_id" value="'
                             + uuid4().hex
                             + '"><label>Effective date<input type="date" name="transaction_date" value="'
-                            + date.today().isoformat()
+                            + business_today().isoformat()
                             + '" required></label><label>Reason<textarea name="reason" rows="2" maxlength="500" required placeholder="Why does this entry need correction?"></textarea></label><button class="secondary-button" type="submit">Confirm reversal</button></form></details>'
                         )
 
@@ -480,6 +523,10 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                             + "</td></tr>"
                         )
                     parts.append("</tbody></table></div>")
+                elif "transaction.view" not in book_permissions:
+                    parts.append(
+                        '<div class="ledger-empty"><h3>Activity is hidden</h3><p>Your access does not include transaction history.</p></div>'
+                    )
                 elif date_from_text or date_to_text:
                     parts.append(
                         '<div class="ledger-empty"><h3>No activity in this date range</h3><p>Try a wider date range or clear the filters.</p><a href="/workspace#activity">Clear date filters</a></div>'
@@ -489,8 +536,21 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         '<div class="ledger-empty"><span class="empty-icon" aria-hidden="true">↗</span><h3>No activity yet</h3><p>Your entries will appear here after the first sale, purchase or expense.</p><a href="#record">Record the first activity</a></div>'
                     )
                 parts.append("</section></section>")
-                if membership.membership_type == "OWNER":
+                if "credit.view" in book_permissions:
                     obligations = list_credit_obligations(db, user, book.id)
+                    obligation_origins = {
+                        row.id: row
+                        for row in db.scalars(
+                            select(LedgerTransaction).where(
+                                LedgerTransaction.id.in_(
+                                    {item.originating_transaction_id for item, _ in obligations}
+                                )
+                            )
+                        )
+                    } if obligations else {}
+                    settlements_by_obligation = list_book_obligation_settlements(
+                        db, user, book.id
+                    )
                     parts.append(
                         '<section id="credit" class="credit-panel"><div class="section-heading"><div><p class="eyebrow">CREDIT</p><h2>Amounts to collect or pay</h2></div><span class="count-chip">'
                         + str(sum(outstanding > 0 for _, outstanding in obligations))
@@ -501,7 +561,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                             '<div class="ledger-empty"><h3>No credit balances</h3><p>Unpaid sale or purchase amounts will appear here.</p></div>'
                         )
                     for obligation, outstanding in obligations:
-                        origin = db.get(LedgerTransaction, obligation.originating_transaction_id)
+                        origin = obligation_origins.get(obligation.originating_transaction_id)
                         title = (
                             "Customer owes"
                             if obligation.direction == "CUSTOMER_OWES_BUSINESS"
@@ -523,7 +583,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                             + escape(format_naira_amount(outstanding))
                             + "</strong></div></div>"
                         )
-                        if outstanding > 0:
+                        if outstanding > 0 and "settlement.create" in book_permissions:
                             settlement_modal_id = f"settlement-{obligation.id}"
                             settlement_form = (
                                 '<form class="modal-form" method="post" action="/obligations/'
@@ -533,7 +593,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                                 + '<input type="hidden" name="client_operation_id" value="'
                                 + uuid4().hex
                                 + '"><div class="modal-form-grid"><label>Payment received/paid <span class="field-currency">(&#8358;)</span><input name="amount" inputmode="decimal" placeholder="0.00" required></label><label>Date<input type="date" name="settlement_date" value="'
-                                + date.today().isoformat()
+                                + business_today().isoformat()
                                 + '"></label><label>Method <span class="optional-label">Optional</span><input name="payment_method" placeholder="Cash, transfer..."></label><label>Note <span class="optional-label">Optional</span><input name="remark" maxlength="500"></label></div><div class="modal-form-actions"><button class="secondary-button" type="button" data-bs-dismiss="modal">Cancel</button><button class="primary-button" type="submit">Record payment</button></div></form>'
                             )
                             parts.append(
@@ -560,7 +620,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                                 )
                             )
                             modal_ids.add(settlement_modal_id)
-                        settlements = list_obligation_settlements(db, user, obligation.id)
+                        settlements = settlements_by_obligation.get(obligation.id, [])
                         reversed_ids = {
                             item.reversal_of_settlement_id
                             for item in settlements
@@ -573,7 +633,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                                     action = '<span class="reversed-chip">Reversal</span>'
                                 elif settlement.id in reversed_ids:
                                     action = '<span class="reversed-chip">Reversed</span>'
-                                else:
+                                elif "settlement.reverse" in book_permissions:
                                     action = (
                                         '<details class="reverse-control"><summary>Reverse</summary><form method="post" action="/settlements/'
                                         + escape(settlement.id)
@@ -582,9 +642,11 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                                         + '<input type="hidden" name="client_operation_id" value="'
                                         + uuid4().hex
                                         + '"><label>Effective date<input type="date" name="settlement_date" value="'
-                                        + date.today().isoformat()
+                                        + business_today().isoformat()
                                         + '" required></label><label>Reason<textarea name="reason" rows="2" maxlength="500" required></textarea></label><button class="secondary-button" type="submit">Confirm reversal</button></form></details>'
                                     )
+                                else:
+                                    action = ""
                                 parts.append(
                                     '<div class="settlement-row"><span>'
                                     + settlement.settlement_date.strftime("%d %b %Y")
@@ -674,7 +736,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         + '/books" class="modal-form">'
                         + csrf_html
                         + '<div class="modal-form-grid"><label>Cashbook name<input name="name" placeholder="e.g. Main Till" required maxlength="120"></label><label>Opening cash <span class="optional-label">Optional &#183; &#8358;</span><input name="opening_balance" inputmode="decimal" placeholder="0.00"></label><label class="modal-form-wide">Opening balance date<input type="date" name="opening_balance_date" value="'
-                        + date.today().isoformat()
+                        + business_today().isoformat()
                         + '"></label></div><div class="modal-form-actions"><button class="secondary-button" type="button" data-bs-dismiss="modal">Cancel</button><button class="primary-button" type="submit">Add cashbook</button></div></form>'
                     )
                     category_form = (
@@ -768,7 +830,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         else None,
                     )
                     request.session["selected_book_id"] = book.id
-                except (DomainError, ValueError) as exc:
+                except (DomainError, ValueError, InvalidOperation) as exc:
                     request.session["workspace_error"] = str(exc)
                     return RedirectResponse(
                         f"/workspace?modal=add-book-{business_id}#manage", status_code=303
@@ -815,6 +877,8 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                 try:
                     cat = str(form.get("category_id", "")).strip()
                     paid_now_text = str(form.get("paid_now", "")).strip()
+                    quantity_text = str(form.get("quantity", "")).strip()
+                    unit_price_text = str(form.get("unit_price", "")).strip()
                     due_date_text = str(form.get("due_date", "")).strip()
                     create_cash_transaction(
                         db,
@@ -826,6 +890,10 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         parse_naira_amount(str(form.get("amount", ""))),
                         date.fromisoformat(str(form.get("transaction_date", ""))),
                         cat or None,
+                        quantity=Decimal(quantity_text) if quantity_text else None,
+                        unit_price_minor=(
+                            parse_naira_amount(unit_price_text) if unit_price_text else None
+                        ),
                         remark=str(form.get("remark", "")) or None,
                         paid_now_minor=(
                             parse_naira_amount(paid_now_text) if paid_now_text else None
@@ -833,12 +901,12 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         due_date=(date.fromisoformat(due_date_text) if due_date_text else None),
                     )
                     request.session["selected_book_id"] = book_id
-                except (DomainError, ValueError) as exc:
+                except (DomainError, ValueError, InvalidOperation) as exc:
                     request.session["workspace_error"] = str(exc)
                     return RedirectResponse(
                         "/workspace?modal=record-activity-modal#record", status_code=303
                     )
-        return RedirectResponse("/workspace", status_code=303)
+        return RedirectResponse("/workspace?notice=transaction-recorded#activity", status_code=303)
 
     @ui.post("/obligations/{obligation_id}/settlements")
     async def settlement_submit(request: Request, obligation_id: str):
@@ -857,7 +925,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                         parse_naira_amount(str(form.get("amount", ""))),
                         date.fromisoformat(settlement_date_text)
                         if settlement_date_text
-                        else date.today(),
+                        else business_today(),
                         str(form.get("payment_method", "")) or None,
                         str(form.get("remark", "")) or None,
                     )
@@ -970,7 +1038,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
                 html.append('<label class="permission-choice" style="display:flex;align-items:center;gap:.55rem"><input type="checkbox" name="permission_codes" value="' + escape(code) + '" style="appearance:auto;width:1.1rem;height:1.1rem;min-height:1.1rem;padding:0;margin:0;flex:0 0 1.1rem;accent-color:#176b53"' + checked + '> ' + escape(code) + '</label>')
             html.append('</fieldset><button class="primary-button" type="submit">Create invitation</button></form></section><section><h2>Active members</h2>')
             for membership, member, permissions in members:
-                html.append('<article class="business-row"><div class="business-info"><h3>' + escape(member.full_name) + '</h3><p>' + escape(member.email_normalized) + ' · ' + escape(membership.membership_type.title()) + '</p>')
+                html.append('<article class="business-row"><div class="business-info"><h3>' + escape(member.full_name) + '</h3><p>' + escape(member.email_normalized or member.phone_e164 or "") + ' · ' + escape(membership.membership_type.title()) + '</p>')
                 if membership.membership_type != "OWNER":
                     html.append('<details><summary>Configure permissions</summary><form method="post" action="/businesses/' + escape(business_id) + '/access/' + escape(membership.id) + '/permissions">' + csrf(request) + '<label>Cashbook scope<select name="book_id"><option value="">All books</option>')
                     for book in books:

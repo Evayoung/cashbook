@@ -736,7 +736,7 @@ def test_quantity_and_amount_boundaries_are_validated(client: TestClient) -> Non
             "client_operation_id": "amount-boundary-qty-00002",
             "amount_minor": 100,
             "quantity": "1.125",
-            "unit_price_minor": 88,
+                "unit_price_minor": 89,
         },
         headers={"x-csrf-token": token},
     )
@@ -751,17 +751,25 @@ def test_public_ui_pages_and_local_css_render(client: TestClient) -> None:
     stylesheet = client.get("/assets/css/custom.css")
     manifest = client.get("/assets/manifest.webmanifest")
     service_worker = client.get("/sw.js")
+    icon_192 = client.get("/assets/icons/cashbook-192.png")
+    icon_512 = client.get("/assets/icons/cashbook-512.png")
     assert login.status_code == 200
     assert "Email or phone" in login.text
+    assert 'id="cashbook-toast"' in login.text
     assert register_page.status_code == 200
     assert "Create your account" in register_page.text
     assert 'type="submit"' in register_page.text
     assert stylesheet.status_code == 200
     assert manifest.status_code == 200
     assert manifest.json()["display"] == "standalone"
+    icons = manifest.json()["icons"]
+    assert {icon["sizes"] for icon in icons} >= {"192x192", "512x512"}
+    assert icon_192.status_code == icon_512.status_code == 200
+    assert icon_192.headers["content-type"] == icon_512.headers["content-type"] == "image/png"
     assert service_worker.status_code == 200
     assert service_worker.headers["service-worker-allowed"] == "/"
     assert "/assets/" in service_worker.text
+    assert "cashbook-192.png" in service_worker.text
 
 
 def test_approval_request_foundation_persists_a_pending_proposal(client: TestClient) -> None:

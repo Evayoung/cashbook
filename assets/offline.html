@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#15372f">
   <title>Offline cashbook - JHONREAL CASHBOOK</title>
-  <link rel="stylesheet" href="/assets/css/custom.css?v=20261230-m6-3">
-  <script src="/assets/js/pwa.js?v=20261230-m6-3" defer></script>
+  <link rel="stylesheet" href="/assets/css/custom.css?v=20261230-m6-5">
+  <script src="/assets/js/pwa.js?v=20261230-m6-5" defer></script>
 </head>
 <body>
   <header class="site-header"><a href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></a></header>
@@ -19,6 +19,8 @@
         <label>Activity type<select name="transaction_kind"><option value="SALE">Sale</option><option value="PURCHASE">Purchase</option><option value="EXPENSE">Expense</option></select></label>
         <label>Description<input name="description" required maxlength="200" autocomplete="off"></label>
         <label>Total (NGN)<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
+        <label>Quantity (optional)<input name="quantity" inputmode="decimal" placeholder="e.g. 2.5"></label>
+        <label>Unit price (NGN, optional)<input name="unit_price" inputmode="decimal" placeholder="0.00"></label>
         <label>Paid now (optional)<input name="paid_now" inputmode="decimal" placeholder="Same as total"></label>
         <label>Due date (optional)<input type="date" name="due_date"></label>
         <label>Date<input type="date" name="transaction_date" required></label>
