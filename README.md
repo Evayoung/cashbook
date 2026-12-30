@@ -12,7 +12,7 @@ JHONREAL CASHBOOK is a mobile-first cashbook for small businesses. It records sa
 - Permission-checked JSON and PDF reports with date and category summaries.
 - Installable PWA with an offline outbox, idempotent push, authorized cursor-based pull, a bounded local ledger cache, queue-age handling, and account-aware local cleanup.
 
-The application owns its user accounts and permission model. Supabase is planned as the PostgreSQL database provider; this does not switch application sign-in to Supabase Auth.
+The application owns its user accounts and permission model. Supabase PostgreSQL is the selected database provider; this does not switch application sign-in to Supabase Auth.
 
 ## Stack and project layout
 
@@ -27,9 +27,9 @@ The application owns its user accounts and permission model. Supabase is planned
 
 ## Current verification
 
-The documented Milestones 1–6 are complete. The local full suite reported **27 passed** against isolated SQLite and the configured local PostgreSQL database. Alembic reported no schema drift; focused Ruff, Python compilation, JavaScript syntax, and desktop browser offline lifecycle checks passed. See [Project Status](docs/PROJECT_STATUS.md) and the [Quality and Deployment Handover](docs/10_quality_acceptance_deployment_handover.md) for scope and evidence.
+Milestones 1–6 are complete for their documented scope. The latest full local run reported **26 passed, 2 skipped**; the skipped tests require a separate disposable PostgreSQL acceptance database. Alembic currently reports revision `f4a6c8b91d20` at head and no schema drift on the configured Supabase database. Focused Ruff, Python compilation, JavaScript syntax, and desktop browser offline lifecycle checks passed. See [Project Status](docs/PROJECT_STATUS.md) and the [Quality and Deployment Handover](docs/10_quality_acceptance_deployment_handover.md) for scope and evidence.
 
-The current source is prepared for FastAPI Cloud and Supabase setup. It has not yet been deployed to a production account or tested against a hosted Supabase project.
+The configured database URL connects to Supabase's shared transaction pooler; TLS, migration state, and schema drift have been checked without exposing credentials. The project owner reports that GitHub integration and environment variables are configured in FastAPI Cloud. GitHub shows the latest deployment for commit `8bd9352` in progress; the hosted application has not yet passed HTTP, sign-in, or ledger smoke checks.
 
 ## Local development
 
@@ -40,6 +40,8 @@ python -m pip install -e ".[dev,deploy]"
 python -m alembic upgrade head
 python main.py
 ```
+
+Set `DATABASE_URL` to the intended local or test database before running migrations. The configured project `.env` may point to the Supabase deployment database; inspect the target before running migrations or write-capable tests.
 
 For auto-reload:
 
@@ -71,7 +73,7 @@ FastAPI Cloud is the application host and Supabase is the PostgreSQL provider. F
 ### First deployment
 
 1. Create or select the Supabase project and confirm its region, database capacity, backup/restore plan, and database password.
-2. In FastAPI Cloud, connect the Supabase account under team Integrations, then connect the chosen Supabase project to the app. Verify that `DATABASE_URL` is stored as a secret.
+2. In FastAPI Cloud, confirm that the existing `DATABASE_URL` secret points to the intended Supabase project and transaction-pooler connection. Keep the connection URL in managed secrets only.
 3. Configure `APP_ENV=production`, a unique random `SECRET_KEY` of at least 32 bytes, and any deliberate session/offline age settings as FastAPI Cloud environment variables. Do not import the local `.env` file wholesale: its database points at development and its secret is not a production secret.
 4. Install the deployment CLI locally with the `deploy` extra and authenticate to the intended FastAPI Cloud account/team:
 
@@ -80,9 +82,11 @@ FastAPI Cloud is the application host and Supabase is the PostgreSQL provider. F
    fastapi login
    ```
 
-5. Run the current Alembic migrations against the production Supabase database from a trusted migration environment, then deploy from the Cashbook directory:
+5. Check the database revision before deployment. The currently configured Supabase database is already at `f4a6c8b91d20` (`head`) with no schema drift. If a later release adds a migration, apply it once from a trusted migration environment, then deploy from the Cashbook directory:
 
    ```powershell
+   python -m alembic current
+   # Run only when the target database is behind the application revision:
    python -m alembic upgrade head
    fastapi deploy
    ```

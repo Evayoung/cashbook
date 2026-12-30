@@ -9,11 +9,20 @@ All notable user-facing and operational changes are recorded here. New work shou
 - Deployment notes for FastAPI Cloud with Supabase PostgreSQL, including secret configuration, migrations, health checks, and connection-mode considerations.
 - A FastAPI CLI entrypoint declaration and optional deployment dependencies.
 - Safe psycopg and SQLAlchemy settings for the Supabase shared transaction pooler, including migrations.
+- User-scoped IndexedDB transaction and cursor keys, a 250-row per-user synced ledger cache cap, fail-closed account switching when browser storage cannot be checked, and a versioned offline shell update path.
 
 ### Changed
 
 - Expanded the project README with product scope, local setup, verification commands, architecture, deployment steps, and current release boundaries.
 - Added Git ignore rules for environment files, FastAPI Cloud local linkage, browser artifacts, temporary databases, and generated output.
+- Updated milestone and deployment status to reflect the live Supabase migration state and distinguish the in-progress hosted deployment from verified app behavior.
+
+### Verification
+
+- 30 December 2026 full local suite: 26 passed, 2 PostgreSQL acceptance tests skipped because `CASHBOOK_TEST_DATABASE_URL` was intentionally unset; focused Ruff, Python compilation, and Node syntax checks passed.
+- Supabase Alembic current/check: `f4a6c8b91d20 (head)`, no schema drift; a direct application-engine connection reported TLS active.
+- Desktop browser verified offline capture and reload persistence, reconnect sync, schema-upgrade outbox preservation, account-switch protection, storage-unavailable fail-closed behavior, 250-row cache pruning, and clean-sign-out cleanup.
+- GitHub deployment for `8bd93527d2e0aec99fff1524811da044996c3c96` is reported as in progress; hosted HTTP and authenticated workflow smoke checks remain pending.
 
 ## 0.1.0 - 2026-12-29
 
@@ -37,7 +46,7 @@ Initial documented milestone baseline before hosted deployment.
 
 ### Verification
 
-- Full local SQLite and configured PostgreSQL acceptance suite: 27 passed.
+- Full local SQLite and configured PostgreSQL acceptance suite: 27 passed (29 December 2026; historical evidence for that source state).
 - Alembic schema check, focused Ruff checks, Python compileall, and PWA/service-worker JavaScript syntax checks passed.
 - Browser checks covered offline persistence, sign-out blocking with pending records, reconnect synchronization, cached activity display, clean sign-out cleanup, and no horizontal overflow at 390px.
-- Hosted deployment, production credentials, hosted Supabase connection, backup/restore, monitoring, real-device acceptance, and public launch have not yet been verified.
+- At that time, hosted deployment, production credentials, hosted Supabase connection, backup/restore, monitoring, real-device acceptance, and public launch had not been verified.

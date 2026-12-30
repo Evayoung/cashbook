@@ -52,7 +52,7 @@ On logout, account switch, membership revocation or device removal, clear protec
 
 Do not choose an arbitrary number of offline days without testing. Establish a product policy based on the maximum expected outage, device storage, business risk and backup cadence.
 
-Recommended initial engineering posture: allow queued record capture during temporary outages; require periodic successful synchronization for backup and permission refresh; warn users as the last successful sync ages; block or restrict high-risk operations after a configurable stale-session threshold.
+The implementation currently permits queued record capture during temporary outages and defaults `OFFLINE_OPERATION_MAX_AGE_DAYS` to 30 (configurable from 1 to 365). This is an engineering default, not a formally confirmed client retention policy. Product ownership should confirm the accepted maximum outage and stale-session behavior before public launch. Require periodic successful synchronization for backup and permission refresh; warn users as the last successful sync ages; block or restrict high-risk operations after a configurable stale-session threshold.
 
 Opening balance changes, membership/permission changes, approvals and settlement corrections should require server confirmation. Do not allow an offline device to locally approve sensitive actions.
 
@@ -74,7 +74,7 @@ Offline create followed by successful sync; repeated push after timeout; duplica
 
 Verify that each accepted operation appears exactly once, each rejected operation remains understandable to the user, and no unauthorized data is downloaded.
 
-# 9. Current implementation status (29 December 2026)
+# 9. Current implementation status (30 December 2026)
 
 The app now caches a versioned static shell and a dedicated offline capture page. The active workspace stores the signed-in user's ID, normalized login identifier and selected book identifiers in browser local storage so the cached page can offer the same book when the network is unavailable. Supported offline writes are sale, purchase and expense transactions without a category; transaction fields are validated locally and stored in an IndexedDB outbox with a stable operation ID and UTC queue timestamp. The IndexedDB schema also keeps recently pulled authorized ledger rows and the per-book cursor.
 
@@ -86,6 +86,8 @@ Authenticated HTML, reports and APIs are never cached. Versioned CSS/JavaScript 
 
 Browser verification on the local development server covered capture from an already-open workspace while offline, navigation to the cached fallback after offline reload, capture from that fallback, reconnect and manual sync, and confirmation that each entry appeared exactly once. Automated API checks cover duplicate replay, mixed rejected/accepted batches, role reauthorization, and CSRF-protected push.
 
-Logout is blocked while pending or rejected entries remain, and a different-account login/registration is blocked until those entries are synced or deliberately removed. A clean logout removes that user's local outbox, cached ledger rows and cursor state. Each book pull keeps a last-sync timestamp and whether another page is available. Offline storage is bounded at 250 queued operations; quota failures are surfaced without discarding earlier records. IndexedDB contents are not encrypted by this app; anyone using the same browser profile may see local transaction details. A disconnected device cannot learn that permissions were revoked until it reconnects, at which point the server rejects the write or pull.
+Logout is blocked while pending or rejected entries remain, and a different-account login/registration is blocked until those entries are synced or deliberately removed. Sign-in/account changes fail closed when IndexedDB cannot be inspected. A clean logout removes that user's local outbox, cached ledger rows and cursor state. Each book pull keeps a last-sync timestamp and whether another page is available. Offline storage is bounded at 250 queued operations; the synced ledger cache is separately capped at 250 rows per user. Quota failures are surfaced without discarding earlier records. IndexedDB contents are not encrypted by this app; anyone using the same browser profile may see local transaction details. A disconnected device cannot learn that permissions were revoked until it reconnects, at which point the server rejects the write or pull.
 
-Local automation and browser coverage do not replace Android/iOS real-device acceptance. Device enrollment/removal and remote wipe are outside this browser-local design. Users should sync before signing out; on a lost device, membership revocation prevents the next server sync but cannot erase data already stored offline.
+IndexedDB schema version 3 keys cached transactions by user and transaction ID, and sync state by user and book. The schema upgrade deliberately preserves queued operations while replacing user-unscoped cached rows and cursors. Browser checks exercised upgrade preservation, account isolation, the 250-row pruning bound, and clean-sign-out cleanup. The service worker uses a versioned offline-shell URL as well as versioned assets so an older worker cache cannot supply a stale offline page during an update.
+
+Local automation and browser coverage do not replace Android/iOS real-device acceptance. Device enrollment/removal and remote wipe are outside this browser-local design. Users should sync before signing out; on a lost device, membership revocation prevents the next server sync but cannot erase data already stored offline. See the [Quality and Deployment Handover](10_quality_acceptance_deployment_handover.md) for exact current test results and the hosted deployment boundary.
