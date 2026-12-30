@@ -43,7 +43,7 @@
 
 ## Known boundaries
 
-- The project is on Git branch `main` with remote `origin` at `Evayoung/cashbook`; commit `8bd9352` was pushed on 30 December 2026. GitHub lists its FastAPI Cloud deployment as in progress; no hosted runtime result has yet been verified.
+- The project is on Git branch `main` with remote `origin` at `Evayoung/cashbook`; commit `767e680` was pushed on 30 December 2026. At 06:31 UTC, GitHub listed its FastAPI Cloud deployment as in progress; no hosted runtime result has yet been verified.
 - The latest general API/UI suite used isolated SQLite. PostgreSQL concurrency acceptance tests were skipped in this latest run because `CASHBOOK_TEST_DATABASE_URL` was intentionally unset to avoid directing write tests at the Supabase deployment database. Broad load testing is unverified.
 - Faststrap's signature checker reports `add_bootstrap()` inside the app factory. Each factory call builds a distinct UI instance, including isolated test apps; the checker assumes a module-level singleton. Bootstrap setup runs once at app construction, not per request.
 - Contact verification, password recovery, rate limiting, observability, backups, restore drills, hosted deployment verification, and final client acceptance remain unimplemented or unverified. Offline data lives in browser IndexedDB and is not encrypted by this app; shared browser profiles can expose saved entries. Invitations require an existing account and manual token delivery because no email provider is configured. Large multi-page PDF stress and physical print behavior are unverified.
@@ -60,7 +60,7 @@
 
 ## Next actions
 
-1. Let the current FastAPI Cloud deployment for `8bd9352` finish; inspect its build/runtime logs, then verify hosted `/health/live`, `/health/ready`, sign-in, an authorized read, and a controlled write. Confirm the deployment uses the intended managed secrets.
+1. Check the latest FastAPI Cloud deployment and inspect its build/runtime logs, then verify hosted `/health/live`, `/health/ready`, sign-in, an authorized read, and a controlled write. Confirm the deployment uses the intended managed secrets.
 2. Decide whether account recovery/contact verification, rate limits, email/SMS delivery, privacy/terms, support ownership, observability, and backup/restore operations are release blockers for the first hosted launch.
 
 ## Milestone 6 and deployment evidence — 30 December 2026
@@ -69,7 +69,7 @@
 - Supabase Alembic current/check: `f4a6c8b91d20 (head)`, no schema drift. A fresh application-engine connection reported TLS active.
 - Focused Ruff `E4,E7,E9,F,I`, Python compileall, `node --check assets/js/pwa.js`, `node --check assets/sw.js`, and `git diff --check` passed.
 - Playwright on an isolated SQLite-backed local app verified offline capture and reload persistence, reconnect push and pull, IndexedDB upgrade preservation, account-switch protection, fail-closed behavior when IndexedDB is unavailable, pruning the synced ledger cache to 250 rows, and clean-sign-out storage cleanup. Earlier 390px layout and sign-out checks remain documented in the historical acceptance evidence.
-- GitHub's public deployment API lists deployment `587ff099-033b-46d8-ba11-4a7463461c14` for commit `8bd9352` as `in_progress` at the last check. The preceding deployment for `6009593` ended with `failure`. The hosted app's health and authenticated workflows are not yet verified.
+- GitHub's public deployment API listed deployment `587ff099-033b-46d8-ba11-4a7463461c14` for commit `8bd9352` and deployment `d1e3a891-32f1-48c1-8753-2efe86e7c4cc` for commit `767e680` as `in_progress` at the last checks. The preceding deployment for `6009593` ended with `failure`. The hosted app's health and authenticated workflows are not yet verified.
 - Docker was unavailable, so the container image was not built. Production backup/restore, monitoring, rollback procedure, device testing and final client acceptance remain open.
 
 The database migration is complete and the application source has been pushed. Public production readiness remains unproven until the current deployment succeeds and hosted checks, operational controls and client acceptance are completed.

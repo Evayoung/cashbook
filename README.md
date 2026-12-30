@@ -29,7 +29,7 @@ The application owns its user accounts and permission model. Supabase PostgreSQL
 
 Milestones 1–6 are complete for their documented scope. The latest full local run reported **26 passed, 2 skipped**; the skipped tests require a separate disposable PostgreSQL acceptance database. Alembic currently reports revision `f4a6c8b91d20` at head and no schema drift on the configured Supabase database. Focused Ruff, Python compilation, JavaScript syntax, and desktop browser offline lifecycle checks passed. See [Project Status](docs/PROJECT_STATUS.md) and the [Quality and Deployment Handover](docs/10_quality_acceptance_deployment_handover.md) for scope and evidence.
 
-The configured database URL connects to Supabase's shared transaction pooler; TLS, migration state, and schema drift have been checked without exposing credentials. The project owner reports that GitHub integration and environment variables are configured in FastAPI Cloud. GitHub shows the latest deployment for commit `8bd9352` in progress; the hosted application has not yet passed HTTP, sign-in, or ledger smoke checks.
+The configured database URL connects to Supabase's shared transaction pooler; TLS, migration state, and schema drift have been checked without exposing credentials. The project owner reports that GitHub integration and environment variables are configured in FastAPI Cloud. At 06:31 UTC on 30 December 2026, GitHub's public deployment API listed the deployment for commit `767e680` as in progress; the hosted application has not yet passed HTTP, sign-in, or ledger smoke checks.
 
 ## Local development
 

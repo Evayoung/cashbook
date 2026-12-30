@@ -22,7 +22,7 @@ All notable user-facing and operational changes are recorded here. New work shou
 - 30 December 2026 full local suite: 26 passed, 2 PostgreSQL acceptance tests skipped because `CASHBOOK_TEST_DATABASE_URL` was intentionally unset; focused Ruff, Python compilation, and Node syntax checks passed.
 - Supabase Alembic current/check: `f4a6c8b91d20 (head)`, no schema drift; a direct application-engine connection reported TLS active.
 - Desktop browser verified offline capture and reload persistence, reconnect sync, schema-upgrade outbox preservation, account-switch protection, storage-unavailable fail-closed behavior, 250-row cache pruning, and clean-sign-out cleanup.
-- GitHub deployment for `8bd93527d2e0aec99fff1524811da044996c3c96` is reported as in progress; hosted HTTP and authenticated workflow smoke checks remain pending.
+- GitHub deployment `d1e3a891-32f1-48c1-8753-2efe86e7c4cc` for `767e680` was in progress at 06:31 UTC; hosted HTTP and authenticated workflow smoke checks remain pending.
 
 ## 0.1.0 - 2026-12-29
 
