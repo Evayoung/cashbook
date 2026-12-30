@@ -122,6 +122,8 @@ The project now includes a Python 3.13 container image, a non-root runtime, plat
 
 The selected hosting target is FastAPI Cloud with Supabase PostgreSQL. Neither account integration nor hosted resources, domain/TLS, production credentials, backup retention, restore drill, monitoring/error reporting, rollback ownership, email/SMS providers, privacy/terms/support or client acceptance are configured or verified. The container has not yet been built; FastAPI Cloud does not require it. These remain production release gates and are not claims implied by local tests.
 
+The production `.env` URL was checked without displaying credentials and resolves to Supabase's shared transaction pooler on port 6543. The application engine enforces TLS, disables psycopg prepared statements and uses SQLAlchemy `NullPool` for that mode; Alembic uses `NullPool` and disables prepares as well. On 2026-12-30, the previously empty public schema was migrated through `f4a6c8b91d20`; Alembic reports no schema drift and the expected 13 application tables plus `alembic_version` are present. The TLS-enforced app connection reports TLS active. Hosted application deployment and post-deployment HTTP smoke checks remain pending.
+
 ## Milestone 6 acceptance boundary
 
 The implementation includes cursor pull, idempotent push, a default 30-day maximum queued-operation age, server permission rechecks, explicit local rejection handling, account-switch protection, sign-out blocking while entries remain and per-user local cleanup after a clean sign-out. Browser IndexedDB is not encrypted; remote device wipe is unavailable. Desktop browser acceptance is not a substitute for supported Android/iOS device testing.

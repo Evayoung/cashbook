@@ -8,6 +8,7 @@ All notable user-facing and operational changes are recorded here. New work shou
 
 - Deployment notes for FastAPI Cloud with Supabase PostgreSQL, including secret configuration, migrations, health checks, and connection-mode considerations.
 - A FastAPI CLI entrypoint declaration and optional deployment dependencies.
+- Safe psycopg and SQLAlchemy settings for the Supabase shared transaction pooler, including migrations.
 
 ### Changed
 

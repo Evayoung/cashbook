@@ -865,9 +865,9 @@ def test_ui_register_business_book_and_select_flow(client: TestClient) -> None:
         follow_redirects=False,
     )
     assert recorded.status_code == 303
-    assert (
-        client.get(f"/api/v1/books/{book['id']}/transactions").json()[0]["amount_minor"] == 12_550
-    )
+    web_transactions = client.get(f"/api/v1/books/{book['id']}/transactions").json()
+    web_sale = next(row for row in web_transactions if row["description"] == "Web modal counter sale")
+    assert web_sale["amount_minor"] == 12_550
 
     invalid = client.post(
         f"/books/{book['id']}/transactions",
@@ -1133,9 +1133,11 @@ def test_representative_change_request_approval_and_stale_version(client: TestCl
         follow_redirects=False,
     )
     assert requested.status_code == 303
-    assert client.get(f"/api/v1/books/{book['id']}/transactions").json()[0]["description"] == (
-        "Original sale label"
-    )
+    owner_view_before_approval = client.get(
+        f"/api/v1/books/{book['id']}/transactions"
+    ).json()
+    pending_target = next(row for row in owner_view_before_approval if row["id"] == target_id)
+    assert pending_target["description"] == "Original sale label"
 
     client.post(
         "/api/v1/auth/logout",
@@ -1158,9 +1160,11 @@ def test_representative_change_request_approval_and_stale_version(client: TestCl
         follow_redirects=False,
     )
     assert decision.status_code == 303
-    assert client.get(f"/api/v1/books/{book['id']}/transactions").json()[0]["description"] == (
-        "Corrected sale label"
-    )
+    owner_view_after_approval = client.get(
+        f"/api/v1/books/{book['id']}/transactions"
+    ).json()
+    approved_target = next(row for row in owner_view_after_approval if row["id"] == target_id)
+    assert approved_target["description"] == "Corrected sale label"
 
     client.post(
         "/api/v1/auth/logout",
@@ -1203,6 +1207,10 @@ def test_representative_change_request_approval_and_stale_version(client: TestCl
     )
     assert stale_decision.status_code == 200
     assert stale_decision.json()["status"] == "STALE"
-    assert client.get(f"/api/v1/books/{book['id']}/transactions").json()[0]["description"] == (
-        "Changed before approval"
+    owner_view_after_stale_decision = client.get(
+        f"/api/v1/books/{book['id']}/transactions"
+    ).json()
+    stale_source_after_decision = next(
+        row for row in owner_view_after_stale_decision if row["id"] == stale_target["id"]
     )
+    assert stale_source_after_decision["description"] == "Changed before approval"

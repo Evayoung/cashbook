@@ -95,7 +95,7 @@ FastAPI Cloud packages files using `.gitignore` by default. Local environments, 
 
 ### Database connection notes
 
-Use the exact connection details surfaced by FastAPI Cloud/Supabase rather than constructing a Supabase hostname manually. Direct connections may require IPv6. The shared session pooler is reachable over IPv4 and maintains session behavior. Transaction pooling has different session and prepared-statement behavior; this application currently uses synchronous SQLAlchemy with psycopg, so do not switch to transaction pooling without configuring and validating the driver/pool accordingly. Keep the Supabase password and connection URL in managed secrets only.
+Use the exact connection details surfaced by FastAPI Cloud/Supabase rather than constructing a Supabase hostname manually. Direct connections may require IPv6. The shared session pooler is reachable over IPv4 and maintains session behavior. For a PostgreSQL URL on the transaction-pooler port (6543), the app uses SQLAlchemy `NullPool` and disables psycopg prepared statements; Alembic also disables prepared statements for that mode. Keep the Supabase password and connection URL in managed secrets only.
 
 ### Health checks
 

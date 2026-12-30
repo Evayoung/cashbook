@@ -6,10 +6,16 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.pool import NullPool
 
 from app.config import Settings
 from app.domain.models import BusinessMembership, LedgerTransaction, PermissionGrant, User
-from app.infrastructure.database import Base
+from app.infrastructure.database import (
+    Base,
+    make_engine,
+    postgres_connect_args,
+    uses_transaction_pooler,
+)
 from app.main import create_app
 
 
@@ -56,6 +62,32 @@ def owner_book(client: TestClient, opening_balance_minor: int = 0) -> tuple[str,
 def test_health_endpoints_report_process_and_database_readiness(client: TestClient) -> None:
     assert client.get("/health/live").json() == {"status": "ok"}
     assert client.get("/health/ready").json() == {"status": "ok"}
+
+
+def test_supabase_transaction_pooler_uses_safe_psycopg_connection_options(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    def capture_engine(url: str, **kwargs: object) -> object:
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr("app.infrastructure.database.create_engine", capture_engine)
+    database_url = "postgresql+psycopg://cashbook:secret@aws-1-eu-west-1.pooler.supabase.com:6543/postgres"
+    settings = Settings(
+        app_env="production",
+        secret_key="test-only-secret-key-with-more-than-32-bytes",
+        database_url=database_url,
+        session_max_age_seconds=3600,
+    )
+
+    make_engine(settings)
+
+    assert uses_transaction_pooler(database_url) is True
+    assert captured["poolclass"] is NullPool
+    assert captured["connect_args"] == {"prepare_threshold": None, "sslmode": "require"}
+    assert postgres_connect_args(
+        database_url + "?sslmode=verify-full&sslrootcert=%2Ftmp%2Fsupabase-ca.crt"
+    ) == {"prepare_threshold": None}
 
 
 def queued_operation(operation_id: str, description: str, queued_at: str) -> dict[str, object]:
