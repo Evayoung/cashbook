@@ -36,7 +36,7 @@ The configured database URL connects to Supabase's shared transaction pooler; TL
 Use Python 3.13. Keep `.env` private; it must not be committed.
 
 ```powershell
-python -m pip install -e ".[dev,deploy]"
+python -m pip install -e ".[dev]"
 python -m alembic upgrade head
 python main.py
 ```
@@ -74,11 +74,11 @@ FastAPI Cloud is the application host and Supabase is the PostgreSQL provider. F
 
 1. Create or select the Supabase project and confirm its region, database capacity, backup/restore plan, and database password.
 2. In FastAPI Cloud, confirm that the existing `DATABASE_URL` secret points to the intended Supabase project and transaction-pooler connection. Keep the connection URL in managed secrets only.
-3. Configure `APP_ENV=production`, a unique random `SECRET_KEY` of at least 32 bytes, and any deliberate session/offline age settings as FastAPI Cloud environment variables. Do not import the local `.env` file wholesale: its database points at development and its secret is not a production secret.
-4. Install the deployment CLI locally with the `deploy` extra and authenticate to the intended FastAPI Cloud account/team:
+3. Configure `APP_ENV=production`, a unique random `SECRET_KEY` of at least 32 bytes, and any deliberate session/offline age settings as FastAPI Cloud environment variables. Do not import the local `.env` file wholesale; use managed production values and rotate any credential that has been exposed.
+4. Install the project and authenticate to the intended FastAPI Cloud account/team. `fastapi[standard]` is a required runtime dependency because FastAPI Cloud starts the app with the FastAPI CLI:
 
    ```powershell
-   python -m pip install -e ".[deploy]"
+   python -m pip install -e .
    fastapi login
    ```
 

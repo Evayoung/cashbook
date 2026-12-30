@@ -7,7 +7,7 @@ All notable user-facing and operational changes are recorded here. New work shou
 ### Added
 
 - Deployment notes for FastAPI Cloud with Supabase PostgreSQL, including secret configuration, migrations, health checks, and connection-mode considerations.
-- A FastAPI CLI entrypoint declaration and optional deployment dependencies.
+- FastAPI CLI included in required runtime dependencies so FastAPI Cloud can invoke `fastapi run` during startup.
 - Safe psycopg and SQLAlchemy settings for the Supabase shared transaction pooler, including migrations.
 - User-scoped IndexedDB transaction and cursor keys, a 250-row per-user synced ledger cache cap, fail-closed account switching when browser storage cannot be checked, and a versioned offline shell update path.
 
