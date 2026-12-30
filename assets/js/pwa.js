@@ -1,9 +1,10 @@
 (() => {
   const DB_NAME = "jhonreal-cashbook-outbox-v1";
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const OPERATIONS = "operations";
   const TRANSACTIONS = "transactions";
   const SYNC_STATE = "sync_state";
+  const MAX_CACHED_TRANSACTIONS = 250;
   const contextKey = "jhonreal-cashbook-context";
   const root = document.querySelector("[data-offline-user-id], [data-offline-shell]");
   let activeSync = null;
@@ -17,19 +18,26 @@
   function database() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => {
+      request.onupgradeneeded = (event) => {
         const db = request.result;
+        if (event.oldVersion < 3) {
+          if (db.objectStoreNames.contains(TRANSACTIONS)) db.deleteObjectStore(TRANSACTIONS);
+          if (db.objectStoreNames.contains(SYNC_STATE)) db.deleteObjectStore(SYNC_STATE);
+        }
         if (!db.objectStoreNames.contains(OPERATIONS)) {
           db.createObjectStore(OPERATIONS, { keyPath: "client_operation_id" });
         }
         if (!db.objectStoreNames.contains(TRANSACTIONS)) {
-          db.createObjectStore(TRANSACTIONS, { keyPath: "id" });
+          db.createObjectStore(TRANSACTIONS, { keyPath: ["user_id", "id"] });
         }
         if (!db.objectStoreNames.contains(SYNC_STATE)) {
-          db.createObjectStore(SYNC_STATE, { keyPath: "book_id" });
+          db.createObjectStore(SYNC_STATE, { keyPath: ["user_id", "book_id"] });
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("Close older Cashbook tabs to update offline storage."));
     });
@@ -70,10 +78,10 @@
     });
   }
 
-  async function syncState(bookId) {
+  async function syncState(userId, bookId) {
     const db = await database();
     return new Promise((resolve, reject) => {
-      const request = db.transaction(SYNC_STATE).objectStore(SYNC_STATE).get(bookId);
+      const request = db.transaction(SYNC_STATE).objectStore(SYNC_STATE).get([userId, bookId]);
       request.onsuccess = () => resolve(request.result || null);
       request.onerror = () => reject(request.error);
     });
@@ -87,8 +95,12 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction([OPERATIONS, TRANSACTIONS, SYNC_STATE], "readwrite");
       for (const item of operations) transaction.objectStore(OPERATIONS).delete(item.client_operation_id);
-      for (const item of transactions) transaction.objectStore(TRANSACTIONS).delete(item.id);
-      for (const item of states) transaction.objectStore(SYNC_STATE).delete(item.book_id);
+      for (const item of transactions) {
+        transaction.objectStore(TRANSACTIONS).delete([userId, item.id]);
+      }
+      for (const item of states) {
+        transaction.objectStore(SYNC_STATE).delete([userId, item.book_id]);
+      }
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error || new Error("Offline cleanup was interrupted."));
@@ -146,6 +158,28 @@
     return (await response.json()).csrf_token;
   }
 
+  async function cacheTransactions(userId, rows) {
+    const db = await database();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(TRANSACTIONS, "readwrite");
+      const store = transaction.objectStore(TRANSACTIONS);
+      for (const row of rows) store.put({ ...row, user_id: userId });
+      const request = store.getAll();
+      request.onsuccess = () => {
+        const forUser = request.result
+          .filter((item) => item.user_id === userId)
+          .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+        for (const item of forUser.slice(MAX_CACHED_TRANSACTIONS)) {
+          store.delete([userId, item.id]);
+        }
+      };
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error("Offline cache update was interrupted."));
+    });
+  }
+
   async function pushPending(userId) {
     while (true) {
       const queued = (await allOperations(userId)).filter((item) => item.status === "pending");
@@ -185,7 +219,7 @@
 
   async function pullPage(userId, bookId) {
     if (!bookId) return null;
-    const state = await syncState(bookId);
+    const state = await syncState(userId, bookId);
     const params = new URLSearchParams({ book_id: bookId, limit: "100" });
     if (state?.cursor) params.set("cursor", state.cursor);
     const response = await fetch(`/api/v1/sync/pull?${params}`, { credentials: "same-origin" });
@@ -197,9 +231,7 @@
           : "Ledger updates could not be downloaded. Saved entries remain on this device.");
     }
     const page = await response.json();
-    for (const row of page.transactions) {
-      await saveRecord(TRANSACTIONS, { ...row, user_id: userId });
-    }
+    await cacheTransactions(userId, page.transactions);
     const nextState = {
       book_id: bookId,
       user_id: userId,
@@ -278,7 +310,7 @@
     if (!statusRegion || !userId) return;
     const items = await allOperations(userId);
     const pending = items.filter((item) => item.status === "pending").length;
-    const state = bookId ? await syncState(bookId) : null;
+    const state = bookId ? await syncState(userId, bookId) : null;
     const summary = document.createElement("p");
     summary.textContent = pending
       ? `${pending} saved entr${pending === 1 ? "y is" : "ies are"} waiting to sync.`
@@ -340,7 +372,7 @@
     try {
       await renderLoginOutbox(statusRegion);
     } catch {
-      statusRegion.textContent = "Offline storage could not be checked in this browser. You can still sign in; review saved entries when storage is available.";
+      statusRegion.textContent = "Offline storage could not be checked. Sign-in and account changes are paused to protect saved entries on this device. Restore browser storage and retry.";
     }
     forms.forEach((form) => {
       form.addEventListener("submit", async (event) => {
@@ -360,8 +392,7 @@
           }
           HTMLFormElement.prototype.submit.call(form);
         } catch {
-          statusRegion.textContent = "Offline storage could not be checked in this browser. Sign-in will continue, but review saved entries when storage is available.";
-          HTMLFormElement.prototype.submit.call(form);
+          statusRegion.textContent = "Offline storage could not be checked. Sign-in and account changes are paused to protect saved entries on this device. Restore browser storage and retry.";
         }
       });
     });
@@ -510,7 +541,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js?v=20261229-m6-1", {
+      navigator.serviceWorker.register("/sw.js?v=20261230-m6-3", {
         scope: "/",
         updateViaCache: "none",
       }).then((registration) => {

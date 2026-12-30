@@ -1,10 +1,11 @@
-const CACHE_NAME = "jhonreal-shell-v8";
+const CACHE_NAME = "jhonreal-shell-v10";
+const OFFLINE_SHELL_URL = "/assets/offline.html?v=20261230-m6-3";
 const APP_ASSETS = [
-  "/assets/css/custom.css?v=20261229-m6-1",
+  "/assets/css/custom.css?v=20261230-m6-3",
   "/assets/icons/cashbook.svg",
-  "/assets/manifest.webmanifest?v=20261229-m6-1",
-  "/assets/js/pwa.js?v=20261229-m6-1",
-  "/assets/offline.html",
+  "/assets/manifest.webmanifest?v=20261230-m6-3",
+  "/assets/js/pwa.js?v=20261230-m6-3",
+  OFFLINE_SHELL_URL,
 ];
 
 self.addEventListener("install", (event) => {
@@ -32,7 +33,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request).catch(async () => {
         const cache = await caches.open(CACHE_NAME);
-        return (await cache.match("/assets/offline.html")) || Response.error();
+        return (await cache.match(OFFLINE_SHELL_URL)) || Response.error();
       }),
     );
     return;

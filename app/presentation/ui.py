@@ -77,7 +77,7 @@ def build_ui(session_factory: sessionmaker[Session], settings: Settings) -> Fast
             + escape(title)
             + " - JHONREAL CASHBOOK</title>"
             + faststrap_headers
-            + '<meta name="theme-color" content="#15372f"><link rel="manifest" href="/assets/manifest.webmanifest?v=20261229-m6-1"><link rel="stylesheet" href="/assets/css/custom.css?v=20261229-m6-1"><script src="/assets/js/pwa.js?v=20261229-m6-1" defer></script></head><body><header class="site-header"><a href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></a></header><main class="container cashbook-workspace">'
+            + '<meta name="theme-color" content="#15372f"><link rel="manifest" href="/assets/manifest.webmanifest?v=20261230-m6-3"><link rel="stylesheet" href="/assets/css/custom.css?v=20261230-m6-3"><script src="/assets/js/pwa.js?v=20261230-m6-3" defer></script></head><body><header class="site-header"><a href="/workspace"><span class="brand-mark" aria-hidden="true">J</span><span>JHONREAL <b>CASHBOOK</b></span></a></header><main class="container cashbook-workspace">'
             + content
             + "</main></body></html>",
             status_code=status_code,
